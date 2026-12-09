@@ -1,0 +1,7 @@
+{
+  "appId": "app.medimitra.care",
+  "appName": "MediMitra",
+  "webDir": "dist",
+  "android": { "allowMixedContent": true },
+  "server": { "androidScheme": "https", "cleartext": true }
+}
