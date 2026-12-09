@@ -108,7 +108,7 @@ async function osm({ q, city, center }) {
     const nearBidar = Math.abs(center.lat - BIDAR.lat) < 0.2 && Math.abs(center.lng - BIDAR.lng) < 0.2
     // Bidar: answer instantly from the snapshot, refresh it in the background
     if (nearBidar && fs.existsSync(SNAP) && !process.env.SAVE_SNAPSHOT) {
-      setTimeout(() => refreshSnapshot(query).catch(() => {}), 0)
+      if (!process.env.VERCEL) setTimeout(() => refreshSnapshot(query).catch(() => {}), 0)
       return shape(JSON.parse(fs.readFileSync(SNAP, 'utf8')), city, center)
     }
     let elements = null
