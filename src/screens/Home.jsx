@@ -1,13 +1,40 @@
-import { useState } from 'react'
-import { Bell, Mic, HeartPulse, Droplet, Footprints, ShieldAlert, Stethoscope, Bone, Eye, Brain, Smile, Baby, Search, MapPin, ChevronDown, FolderLock, ChevronRight, Laugh, Meh, Thermometer, Frown, SmilePlus } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Bell, Mic, HeartPulse, Droplet, ShieldAlert, Stethoscope, Bone, Eye, Brain, Smile, Baby, Search, MapPin, ChevronDown, ArrowRight, X, Clock, Sparkles } from 'lucide-react'
 import { useApp } from '../store'
-import { patient, specialties, vitals } from '../data'
-import { Avatar, Sparkline, relDay, fmtTime } from '../components/ui'
-import { MedsToday, QueueCard } from '../components/InfoCards'
-import { NearbyResults, LocationSheet } from '../components/Places'
+import { patient } from '../data'
+import { Avatar } from '../components/ui'
+import { LocationSheet } from '../components/Places'
 
 export const SPEC_ICONS = { Stethoscope, HeartPulse, Droplet, Bone, Eye, Brain, Smile, Baby }
-const FEELINGS = [[Laugh, 'Great'], [SmilePlus, 'Okay'], [Meh, 'Tired'], [Thermometer, 'Unwell'], [Frown, 'Pain']]
+
+const HISTORY_KEY = 'medimitra_search_history'
+const MAX_HISTORY = 8
+const STARTER_SUGGESTIONS = [
+  'What did my sugar report say?',
+  'My evening medicines',
+  'Find a cardiologist nearby',
+  'Explain my prescription',
+]
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed)
+      ? parsed.filter(item => typeof item === 'string' && item.trim()).slice(0, MAX_HISTORY)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function saveHistory(items) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(items))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function LocationChip() {
   const { settings } = useApp()
@@ -36,14 +63,73 @@ export function DoctorSearch({ autoFocus }) {
 }
 
 export default function Home() {
-  const { go, openAssistant, appts, feeling, setFeeling, notify, setSearch, settings } = useApp()
-  const next = appts.filter(a => a.status === 'upcoming').sort((a, b) => a.when.localeCompare(b.when))[0]
+  const { go, openAssistant, notify } = useApp()
+  const [query, setQuery] = useState('')
+  const [searchHistory, setSearchHistory] = useState(loadHistory)
+  const inputRef = useRef(null)
+
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  const spec = q => { setSearch(q); go('doctors') }
+
+  function recordQuery(raw) {
+    const trimmed = raw.trim()
+    if (!trimmed) return ''
+    setSearchHistory(prev => {
+      const next = [trimmed, ...prev.filter(item => item.toLowerCase() !== trimmed.toLowerCase())].slice(0, MAX_HISTORY)
+      saveHistory(next)
+      return next
+    })
+    return trimmed
+  }
+
+  function runQuery(raw) {
+    const q = recordQuery(raw)
+    if (!q) return
+    setQuery('')
+    openAssistant(q)
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    const trimmed = query.trim()
+    if (!trimmed) {
+      inputRef.current?.focus()
+      return
+    }
+    runQuery(trimmed)
+  }
+
+  function handleVoice() {
+    const trimmed = query.trim()
+    if (trimmed) {
+      runQuery(trimmed)
+    } else {
+      openAssistant()
+    }
+  }
+
+  function clearInput() {
+    setQuery('')
+    inputRef.current?.focus()
+  }
+
+  function removeHistoryItem(target) {
+    setSearchHistory(prev => {
+      const next = prev.filter(item => item !== target)
+      saveHistory(next)
+      return next
+    })
+  }
+
+  function clearAllHistory() {
+    setSearchHistory([])
+    saveHistory([])
+  }
+
+  const hasText = query.trim().length > 0
 
   return (
-    <div className="page">
+    <div className="page home-page">
       <div className="top">
         <div className="row">
           <Avatar name={patient.name} tone={4} size={48} />
@@ -56,61 +142,94 @@ export default function Home() {
         </div>
       </div>
 
-      <h1 className="hello">How are you feeling today?</h1>
+      <div className="home-stage">
+        <div className="home-hero">
+          <p className="home-eyebrow">MediMitra · Your health companion</p>
+          <h1 className="home-title">How can Mitra help you today?</h1>
+        </div>
 
-      <div className="home-grid">
-        <div className="stack-lg">
-          <button type="button" className="ask" onClick={() => openAssistant()}>
-            <span className="mic"><Mic size={26} /></span>
-            <span className="grow">
-              <h3>Talk to Mitra</h3>
-              <p>Press and speak. “What did my sugar report say?”</p>
-            </span>
-          </button>
-
-          <div className="feel" role="group" aria-label="How are you feeling">
-            {FEELINGS.map(([I, l]) => (
-              <button type="button" key={l} className={feeling === l ? 'on' : ''} aria-pressed={feeling === l} onClick={() => {
-                setFeeling(l)
-                if (l === 'Unwell' || l === 'Pain') openAssistant(`I am feeling ${l.toLowerCase()} today`)
-                else notify('Noted in your health diary')
-              }}><I size={26} />{l}</button>
-            ))}
+        <form className="home-search" role="search" onSubmit={handleSubmit}>
+          <Search size={22} className="home-search-icon" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="search"
+            name="q"
+            autoComplete="off"
+            enterKeyHint="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Ask about your medicines, sugar report, or find a doctor..."
+            aria-label="Ask about your medicines, sugar report, or find a doctor"
+          />
+          <div className="home-search-actions">
+            {query.length > 0 && (
+              <button type="button" className="home-search-clear" onClick={clearInput} aria-label="Clear search" title="Clear">
+                <X size={18} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="home-search-mic"
+              onClick={handleVoice}
+              aria-label="Talk to Mitra"
+              title="Talk to Mitra"
+            >
+              <Mic size={22} aria-hidden="true" />
+            </button>
+            <button
+              type="submit"
+              className={`home-search-submit ${hasText ? 'ready' : ''}`}
+              aria-label="Ask Mitra"
+              title="Search"
+            >
+              <ArrowRight size={20} aria-hidden="true" />
+            </button>
           </div>
+        </form>
 
-          {next?.queue && relDay(next.when) === 'Today' && (
-            <section className="panel">
-              <div className="row between" style={{ marginBottom: 'var(--space-sm)' }}><h2 style={{ fontSize: 'var(--text-lg)' }}>Today, {fmtTime(next.when)}</h2><button type="button" className="link" onClick={() => go(`visit:${next.id}`)}>Details</button></div>
-              <QueueCard appt={next} />
-            </section>
-          )}
-
-          <section>
-            <div className="section-h"><h2>Find a doctor in {settings.location.city}</h2><button type="button" className="link" onClick={() => spec('')}>See all</button></div>
-            <div className="col">
-              <DoctorSearch />
-              <div className="chips">
-                {specialties.map(s => { const I = SPEC_ICONS[s.icon]; return <button type="button" key={s.id} className="chip" onClick={() => spec(s.q)}>{I && <I size={18} />}{s.label}</button> })}
+        <section className="home-history" aria-label={searchHistory.length > 0 ? 'Recent searches' : 'Suggested questions'}>
+          {searchHistory.length > 0 ? (
+            <>
+              <div className="home-history-head">
+                <h2 className="home-history-label">Recent searches</h2>
+                <button type="button" className="home-history-clear" onClick={clearAllHistory}>Clear all</button>
               </div>
-              <NearbyResults q="" limit={3} layout="col" />
-            </div>
-          </section>
-        </div>
-
-        <div className="stack-lg">
-          <div className="stats">
-            <div className="stat panel"><HeartPulse size={18} className="muted" /><div className="v">{vitals.bp.value}</div><div className="tiny faint">BP</div><Sparkline data={vitals.bp.history} w={80} h={26} tone="red" /></div>
-            <div className="stat panel"><Droplet size={18} className="muted" /><div className="v">{vitals.sugar.value}</div><div className="tiny faint">Sugar mg/dL</div><Sparkline data={vitals.sugar.history} w={80} h={26} /></div>
-            <div className="stat panel"><Footprints size={18} className="muted" /><div className="v">{(vitals.steps.value / 1000).toFixed(1)}k</div><div className="tiny faint">of 6k steps</div>
-              <div className="bar"><i style={{ transform: `scaleX(${vitals.steps.value / vitals.steps.goal})` }} /></div></div>
-          </div>
-          <section className="panel"><MedsToday /></section>
-          <button type="button" className="list-item" onClick={() => go('records')}>
-            <span className="icon-btn blue"><FolderLock size={22} /></span>
-            <span className="grow"><span className="bold" style={{ display: 'block' }}>MediLocker</span><span className="faint">Every report, scan and prescription in one safe place</span></span>
-            <ChevronRight size={20} aria-hidden="true" />
-          </button>
-        </div>
+              <ul className="home-history-list">
+                {searchHistory.map(item => (
+                  <li key={item} className="home-history-item">
+                    <button type="button" className="home-history-run" onClick={() => runQuery(item)}>
+                      <Clock size={17} className="home-history-icon" aria-hidden="true" />
+                      <span className="home-history-text">{item}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="home-history-del"
+                      onClick={() => removeHistoryItem(item)}
+                      aria-label={`Remove ${item} from recent searches`}
+                      title="Remove"
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <>
+              <div className="home-history-head">
+                <h2 className="home-history-label">Try asking Mitra</h2>
+              </div>
+              <div className="home-suggestions">
+                {STARTER_SUGGESTIONS.map(item => (
+                  <button type="button" key={item} className="home-sugg-btn" onClick={() => runQuery(item)}>
+                    <Sparkles size={17} className="home-history-icon" aria-hidden="true" />
+                    <span>{item}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
       </div>
     </div>
   )
